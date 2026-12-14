@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Fudan Thesis Download - 复旦论文下载",
+  "version": "2.0.0",
+  "description": "复旦大学学位论文下载工具，在论文阅读页一键下载并合成 PDF",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
+  "host_permissions": [
+    "*://*.fudan.edu.cn/*",
+    "*://175.186.248.53/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.fudan.edu.cn/*",
+        "*://175.186.248.53/*"
+      ],
+      "js": ["pdf.js", "content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "复旦论文下载器",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

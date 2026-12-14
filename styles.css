@@ -1,0 +1,201 @@
+/* 悬浮下载按钮 (FAB) */
+#fd-thesis-dl-fab {
+  position: fixed;
+  bottom: 32px;
+  right: 32px;
+  z-index: 99999;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #003f88, #1e62b8);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+#fd-thesis-dl-fab:hover {
+  transform: scale(1.1);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+
+#fd-thesis-dl-fab:active {
+  transform: scale(0.95);
+}
+
+/* 下载面板 */
+#fd-thesis-dl-panel {
+  display: none;
+  position: fixed;
+  bottom: 100px;
+  right: 32px;
+  z-index: 100000;
+  width: 320px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  overflow: hidden;
+  animation: fd-dl-slide-up 0.25s ease-out;
+}
+
+@keyframes fd-dl-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fd-dl-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: linear-gradient(135deg, #003f88, #1e62b8);
+  color: #fff;
+}
+
+.fd-dl-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.fd-dl-close {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+  opacity: 0.8;
+  transition: opacity 0.15s;
+}
+
+.fd-dl-close:hover {
+  opacity: 1;
+}
+
+.fd-dl-body {
+  padding: 16px;
+}
+
+.fd-dl-info {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 10px;
+  min-height: 16px;
+  word-break: break-all;
+}
+
+.fd-dl-filename {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  outline: none;
+  margin-bottom: 12px;
+  font-family: inherit;
+  transition: border-color 0.15s;
+}
+
+.fd-dl-filename:focus {
+  border-color: #1e62b8;
+}
+
+.fd-dl-status {
+  font-size: 14px;
+  color: #333;
+  margin-bottom: 12px;
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.fd-dl-progress-bar {
+  height: 6px;
+  background: #e8e8e8;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.fd-dl-progress-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #003f88, #1e62b8);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.fd-dl-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.fd-dl-btn {
+  flex: 1;
+  padding: 10px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #003f88, #1e62b8);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s;
+}
+
+.fd-dl-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.fd-dl-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.fd-dl-btn:disabled {
+  background: #aaa;
+  cursor: not-allowed;
+}
+
+.fd-dl-btn.fd-dl-btn-done {
+  background: linear-gradient(135deg, #1a8b3a, #27ae60) !important;
+  cursor: default;
+}
+
+.fd-dl-btn-stop {
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e74c3c;
+  background: #fff;
+  border: 1.5px solid #e74c3c;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.fd-dl-btn-stop:hover:not(:disabled) {
+  background: #fef5f5;
+}
+
+.fd-dl-btn-stop:disabled {
+  color: #ccc;
+  border-color: #ddd;
+  cursor: not-allowed;
+}
+
+/* 原始页面加载优化样式 */
+.loadingBg {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}

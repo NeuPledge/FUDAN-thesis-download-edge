@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      width: 300px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #fafafa;
+    }
+    .header {
+      background: linear-gradient(135deg, #003f88, #1e62b8);
+      color: #fff;
+      padding: 16px;
+    }
+    .header h1 { font-size: 16px; font-weight: 600; }
+    .header p { font-size: 11px; opacity: 0.8; margin-top: 4px; }
+    .body { padding: 16px; }
+    .status-card {
+      background: #fff;
+      border: 1px solid #e8e8e8;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #555;
+    }
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .dot-green { background: #27ae60; }
+    .dot-yellow { background: #f39c12; }
+    .dot-red { background: #e74c3c; }
+    .dot-gray { background: #aaa; }
+    .info-text {
+      font-size: 12px;
+      color: #888;
+      margin-top: 8px;
+      word-break: break-all;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, #003f88, #1e62b8);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .btn:hover:not(:disabled) { opacity: 0.9; }
+    .btn:disabled { background: #ccc; cursor: not-allowed; }
+    .btn-secondary {
+      background: #fff;
+      color: #003f88;
+      border: 1.5px solid #003f88;
+      margin-top: 8px;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #f0f5fc; opacity: 1; }
+    .footer {
+      padding: 8px 16px 12px;
+      text-align: center;
+      font-size: 11px;
+      color: #aaa;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>复旦论文下载器</h1>
+    <p>复旦大学学位论文下载工具 v2.0 · 在论文阅读页一键下载</p>
+  </div>
+  <div class="body">
+    <div class="status-card">
+      <div class="status-row">
+        <div class="status-dot dot-gray" id="status-dot"></div>
+        <span id="status-text">检测中...</span>
+      </div>
+      <div class="info-text" id="info-text"></div>
+    </div>
+    <button class="btn" id="btn-activate" disabled>打开下载面板</button>
+    <button class="btn btn-secondary" id="btn-inject" disabled>手动注入脚本</button>
+  </div>
+  <div class="footer">论文阅读页右下角也会出现悬浮下载按钮</div>
+  <script src="popup.js"></script>
+</body>
+</html>

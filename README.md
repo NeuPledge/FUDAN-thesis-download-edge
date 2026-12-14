@@ -1,79 +1,86 @@
-<h1 align="center">
-北京大学学位论文数据库（含医学部）下载工具
-</h1>
+# 复旦论文下载（Edge 扩展）
 
-<div align="center">
-  <a href="https://github.com/xiaotianxt/PKU-Thesis-Download" style="text-decoration: none;">
-    <img alt="Static Badge" src="https://img.shields.io/github/stars/xiaotianxt/PKU-Thesis-Download">
-  </a>
-  <a href="https://greasyfork.org/zh-CN/scripts/442310-pku-thesis-download-%E5%8C%97%E5%A4%A7%E8%AE%BA%E6%96%87%E5%B9%B3%E5%8F%B0%E4%B8%8B%E8%BD%BD%E5%B7%A5%E5%85%B7" style="text-decoration: none;">
-    <img src="https://img.shields.io/greasyfork/v/442310" alt="version">
-  </a>
-  <a href="https://github.com/xiaotianxt/PKU-Thesis-Download" style="text-decoration: none;">
-    <img src="https://img.shields.io/greasyfork/dt/442310" alt="total installs">
-  </a>
-  <a href="https://github.com/xiaotianxt/PKU-Thesis-Download" style="text-decoration: none;">
-    <img src="https://img.shields.io/greasyfork/l/442310" alt="license">
-  </a>
-</div>
+复旦大学学位论文在线阅读页的 PDF 下载扩展，基于 Manifest V3，适用于 Edge 及其他 Chromium 内核浏览器。
 
-<h3 align="center">重要法律风险提示</h3>
+## 项目简介
 
-本脚本旨在便利学术研究，但其使用可能涉及法律风险。请仔细阅读以下内容:
+本扩展面向复旦大学学位论文在线阅读系统（`*.fudan.edu.cn` 及 `175.186.248.53`）。在线阅读页仅以逐页图片的形式提供论文内容，扩展会在阅读页内注入下载面板，抓取全部分页图片并在本地按原始顺序合成为一个 PDF（图片型 PDF）。整个过程在浏览器内完成，不经过任何第三方服务器。
 
-1. 使用目的：本脚本仅限于个人学习、研究或欣赏，以及教学、科学研究等非商业用途。严禁用于任何商业目的。
+## 功能特性
 
-2. 著作权风险：使用本脚本下载论文可能被视为规避技术保护措施，违反[《中华人民共和国著作权法》](https://www.gov.cn/guoqing/2021-10/29/content_5647633.htm)第四十九条的规定。
+- **一键下载**：论文阅读页右下角提供悬浮下载按钮；若站点左侧工具栏包含 `#btnList` / `#thumbtab`，还会在其中追加一个「下载」按钮；也可从工具栏弹窗打开面板。
+- **论文参数自动识别**：从页面 `#fid`、URL 参数或拦截到的 `jumpServlet` 请求中提取论文 `fid`，从 `#totalPages` 读取总页数；总页数未知时自动逐批探测。
+- **批量解析分页链接**：按 `jumpServlet?fid=…&page=N` 接口批量获取分页图片列表（JSON 中 `list` 的 `id`/`src`），3 路并发、失败自动重试（指数退避，最多 5 次）；若存在缺页会在控制台给出警告。
+- **图片抓取与 VPN 兼容**：并发下载全部页面图片（3 路）；在 `webvpn`、`pacvpn`、`wpn.` 等 VPN 域名下自动重写图片地址并附加 `vpn=1`。
+- **本地合成 PDF**：内置无外部依赖的 PDF 组装器，JPEG 页面以 `DCTDecode` 直接嵌入；渐进式或非 RGB 图片会先用 OffscreenCanvas 规范化为基线 RGB JPEG。页面大小与原始图片像素尺寸一致。
+- **大文件分块保存**：生成的 PDF 以 1 MB 分块从内容脚本传给后台 Service Worker，规避运行时消息体积限制；保存完成后自动在文件管理器中定位该文件。
+- **文件名可编辑**：默认尝试从页面标题元素、`document.title`、`opener`、URL 参数提取论文标题，并用图片链接中的 `pdfname` 参数精炼；非法字符自动替换，保存前可手动修改。
+- **可中止**：下载过程中可随时点击「停止」。
+- **阅读体验优化**：自动重试加载失败的页图（最多 8 次，带缓存时间戳）、修正横版页面显示尺寸，并在滚动阅读时调用站点自身的 `omg()` 预加载后续页面。
+- **手动注入**：扩展安装/更新后若当前标签页尚未注入脚本，可在弹窗中点击「手动注入脚本」立即使用，无需刷新。
 
-3. 未经授权：本脚本未获得北京大学或论文作者的明确授权。使用者应自行承担可能的法律后果。
+## 安装（Edge 开发者模式）
 
-4. 潜在侵权：大规模或系统性地下载论文将会构成侵犯著作权的行为，违反[《中华人民共和国著作权法》](https://www.gov.cn/guoqing/2021-10/29/content_5647633.htm)第五十二条。
+> 本扩展未上架浏览器商店，通过「加载解压缩的扩展」方式安装。
 
-5. 责任声明：脚本作者不对使用者因使用本脚本而可能面临的任何法律风险或后果承担责任。
+1. 获取源码：克隆本仓库，或在 GitHub 页面选择 *Code → Download ZIP* 后解压。
 
-6. 建议措施：使用者应当:
-   
-   - 仅在必要时谨慎使用本脚本
+   ```bash
+   git clone https://github.com/NeuPledge/FUDAN-thesis-download-edge.git
+   ```
 
-   - 尊重著作权，不传播下载的论文
+2. 在 Edge 地址栏打开 `edge://extensions/`。
+3. 打开左侧（或页面左下角）的「开发人员模式」开关。
+4. 点击「加载解压缩的扩展」，选择包含 `manifest.json` 的仓库根目录。
+5. 打开论文在线阅读页；若该页此前已打开，请刷新一次以加载内容脚本。
 
-   - 考虑联系北京大学或论文作者获得使用许可
+## 使用方法
 
-使用本脚本即表示您已完全理解并接受上述风险。如有疑虑，请勿使用本脚本。
+1. 在已登录且有访问权限的网络环境下，进入复旦大学学位论文的在线阅读页（地址包含 `pdfindex`、`jumpServlet` 或 `fid` 参数的页面）。
+2. 点击页面右下角的悬浮下载按钮（或站点左侧列表中的「下载」按钮）；也可点击工具栏扩展图标，确认弹窗检测状态后点「打开下载面板」。
+3. 面板中会显示论文 ID 与总页数，文件名已自动填好，可按需修改。
+4. 点击「开始下载」，面板依次显示：解析图片链接（0–50%）→ 下载页面图片（50–90%）→ 拼接 PDF（95%）→ 保存完成（100%）。完成后自动在文件管理器中定位生成的 PDF。
+5. 如需中断，点击「停止」。
+6. 若未出现任何下载入口：点击扩展图标，弹窗提示「脚本未注入到当前页面」时，点「手动注入脚本」；或刷新页面后重试。
 
-为促进学术交流与知识传播，呼吁相关机构考虑为合法学术用途提供更便利的论文获取方式。
+下载的 PDF 为纯图片合成，不含文字层；如需可检索、可编辑的文本，请自行对 PDF 做 OCR 处理。
 
-## 用途
+## 实现原理
 
-本工具可以：
+阅读页通过 `jumpServlet?fid=…&page=N` 返回分页图片列表（`{ list: [{ id, src }] }`），正文本身为逐页 JPEG。扩展按 `id` 排序抓取全部页面图片，在本地组装最小化的 PDF 1.4 文件（每页一个图片 XObject），再以 Blob 形式交给 `chrome.downloads` 保存。
 
-1. 下载[北京大学学位论文数据库](https://thesis.lib.pku.edu.cn/)和[北京大学医学部论文系统](https://xuewei-443.webvpn.bjmu.edu.cn/)中可查看的论文。
-2. 优化论文阅读体验，即通过预先加载剩余页面，降低等待缓冲时间。
+## 目录结构
 
-本工具不能：
+```
+.
+├── manifest.json      # Manifest V3 清单：权限、站点匹配、入口声明
+├── background.js      # Service Worker：手动注入、PDF 分块接收与保存
+├── content.js         # 内容脚本：页面识别、参数提取、图片抓取、PDF 生成调度、页内 UI、阅读优化
+├── pdf.js             # JPEG 信息解析与极简 PDF 组装（无外部依赖）
+├── popup.html         # 工具栏弹窗界面
+├── popup.js           # 弹窗逻辑：状态检测、打开面板、手动注入
+├── styles.css         # 悬浮按钮、下载面板及阅读优化样式
+├── icon16.png         # 扩展图标 16×16
+├── icon48.png         # 扩展图标 48×48
+├── icon128.png        # 扩展图标 128×128
+├── LICENSE            # GNU GPLv3
+└── README.md
+```
 
-1. 下载还未公开的论文（即没有“查看全文”按钮的论文）。
-2. 为无北京大学学位论文数据库权限的用户提供权限。
-3. 选中、复制、修改论文内容。
+## 权限说明
 
-## 安装
+| 权限 | 用途 |
+| --- | --- |
+| `activeTab` / `scripting` | 从弹窗向当前标签页注入内容脚本 |
+| `downloads` | 保存生成的 PDF 并在文件管理器中定位 |
+| 主机权限 | 仅在 `*.fudan.edu.cn` 和 `175.186.248.53` 上运行内容脚本 |
 
-1. 启用开发者模式并[点击链接安装 Tampermonkey](https://www.tampermonkey.net/index.php?ext=dhdg)，无法科学上网可以参考[这里](https://zhuanlan.zhihu.com/p/128453110)。
-  如果安装前没有打开开发者模式,则需要**卸载重装**：
-  <br><img src="./Instruction.png" width=400>
+## 已知限制
 
-2. 安装[此脚本](https://greasyfork.org/zh-CN/scripts/442310-pku-thesis-download)。
-3. 打开某篇论文在线阅读，在左侧列表点击下载文件按钮。
+- 仅能下载当前账号有权在线阅读的论文；无法下载未公开论文，也不提供任何权限绕过。
+- 依赖站点的 `jumpServlet` 图片接口，站点改版可能导致功能失效。
+- 仅供个人学习研究使用，请勿传播下载内容，遵守著作权法和学校相关规定。
 
-## 原理
+## 仓库沿革与许可
 
-脚本会批量请求论文图片，合并渲染 pdf 文件并导出。
-
-## 我想获得可编辑的文本，怎么办？
-
-北京大学学位论文数据库接口只提供图片下载，因此只能间接获得可编辑的文本。可以使用 OCR 工具识别文本。
-
-如果为了获得整篇文章文本，可以考虑使用学校免费提供的 Adobe Acrobat（[北京大学软件平台](https://software.w.pku.edu.cn/) > 使用帮助 > ADOBE ID）, 福昕（[北京大学软件平台](https://software.w.pku.edu.cn/) > 福昕 PDF 编辑软件） 等进行扫描。
-亦可采用如 GPT-4o, [Marker](https://github.com/VikParuchuri/marker) 等方式提取文本。
-
-如果只需要获得某一段落或部分文本，可以使用如 [白描](https://baimiao.uzero.cn/)、[Bob](https://github.com/ripperhe/Bob) 等 OCR 工具进行小段落内容识别。
+本仓库 fork 自 [xiaotianxt/PKU-Thesis-Download](https://github.com/xiaotianxt/PKU-Thesis-Download)。上游的北大/北师大/人大油猴脚本已从当前版本中移除，可在 Git 历史中查阅。许可证沿用 GNU GPLv3，详见 [LICENSE](./LICENSE)。
