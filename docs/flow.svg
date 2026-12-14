@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" font-family="Microsoft YaHei, PingFang SC, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="head" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#003f88"/>
+      <stop offset="1" stop-color="#1e62b8"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1e62b8"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="620" fill="#ffffff"/>
+  <rect x="0" y="0" width="960" height="56" fill="url(#head)"/>
+  <text x="32" y="36" font-size="20" font-weight="600" fill="#ffffff">详情页一键下载：扩展在后台做了什么</text>
+
+  <!-- 步骤 1 -->
+  <rect x="60" y="86" width="520" height="72" rx="10" fill="#f2f6fc" stroke="#cfd8e6"/>
+  <circle cx="92" cy="122" r="16" fill="#1e62b8"/>
+  <text x="92" y="128" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="122" y="116" font-size="15" font-weight="600" fill="#1a1a1a">论文详情页</text>
+  <text x="122" y="140" font-size="12.5" fill="#555555">点击右下角悬浮按钮；也可先点「命名设置」调整文件名</text>
+  <line x1="320" y1="158" x2="320" y2="186" stroke="#1e62b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="616" y="126" font-size="12.5" fill="#666666">入口：悬浮按钮 / 「命名设置」/ 工具栏弹窗</text>
+
+  <!-- 步骤 2 -->
+  <rect x="60" y="188" width="520" height="72" rx="10" fill="#f2f6fc" stroke="#cfd8e6"/>
+  <circle cx="92" cy="224" r="16" fill="#1e62b8"/>
+  <text x="92" y="230" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="122" y="218" font-size="15" font-weight="600" fill="#1a1a1a">内容脚本（详情页）</text>
+  <text x="122" y="242" font-size="12.5" fill="#555555">读取字段与命名方式 → 生成文件名 → 同步点击「查看全文」</text>
+  <line x1="320" y1="260" x2="320" y2="288" stroke="#1e62b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="616" y="228" font-size="12.5" fill="#666666">在同一次点击内完成，保留用户手势，</text>
+  <text x="616" y="246" font-size="12.5" fill="#666666">站点的 window.open 不会被拦截</text>
+
+  <!-- 步骤 3 -->
+  <rect x="60" y="290" width="520" height="72" rx="10" fill="#f2f6fc" stroke="#cfd8e6"/>
+  <circle cx="92" cy="326" r="16" fill="#1e62b8"/>
+  <text x="92" y="332" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="122" y="320" font-size="15" font-weight="600" fill="#1a1a1a">后台 Service Worker</text>
+  <text x="122" y="344" font-size="12.5" fill="#555555">登记任务，接管新开的标签页，并把焦点切回详情页</text>
+  <line x1="320" y1="362" x2="320" y2="390" stroke="#1e62b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="616" y="330" font-size="12.5" fill="#666666">chrome.tabs.onCreated 捕获新标签页</text>
+
+  <!-- 步骤 4 -->
+  <rect x="60" y="392" width="520" height="72" rx="10" fill="#eef7ee" stroke="#bcd9bc"/>
+  <circle cx="92" cy="428" r="16" fill="#1a8b3a"/>
+  <text x="92" y="434" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="122" y="422" font-size="15" font-weight="600" fill="#1a1a1a">阅读页标签（后台运行）</text>
+  <text x="122" y="446" font-size="12.5" fill="#555555">解析图片链接 → 下载页面图片 → 合成 PDF → 保存</text>
+  <line x1="320" y1="464" x2="320" y2="492" stroke="#1e62b8" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="616" y="426" font-size="12.5" fill="#666666">3 路并发抓图，本地合成 PDF 1.4，</text>
+  <text x="616" y="444" font-size="12.5" fill="#666666">不经过任何第三方服务器</text>
+
+  <!-- 步骤 5 -->
+  <rect x="60" y="494" width="520" height="72" rx="10" fill="#f2f6fc" stroke="#cfd8e6"/>
+  <circle cx="92" cy="530" r="16" fill="#1e62b8"/>
+  <text x="92" y="536" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+  <text x="122" y="524" font-size="15" font-weight="600" fill="#1a1a1a">详情页面板</text>
+  <text x="122" y="548" font-size="12.5" fill="#555555">实时显示进度；完成后在文件管理器中定位 PDF，并关闭阅读页标签</text>
+  <text x="616" y="534" font-size="12.5" fill="#666666">失败时保留阅读页标签，便于排查</text>
+
+  <text x="60" y="596" font-size="12" fill="#999999">全程在浏览器内完成；仅能下载当前账号有权在线阅读的论文。</text>
+</svg>
