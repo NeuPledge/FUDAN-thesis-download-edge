@@ -496,14 +496,39 @@
     return sorted;
   }
 
+  // ========== 去除图片链接中的 watermark 参数（下载无水印页面） ==========
+  function stripWatermark(imageUrl) {
+    if (!imageUrl) return imageUrl;
+    try {
+      const u = new URL(imageUrl, location.href);
+      const keys = [...u.searchParams.keys()].filter(k => k.toLowerCase() === "watermark");
+      if (!keys.length) return imageUrl;
+      keys.forEach(k => u.searchParams.delete(k));
+      return u.href;
+    } catch (e) {
+      // URL 解析失败时按字符串兜底处理
+      return imageUrl
+        .replace(/([?&])watermark=[^&]*&?/gi, (m, sep) => (m.endsWith("&") ? sep : ""))
+        .replace(/[?&]$/, "");
+    }
+  }
+
   async function downloadImages(urls) {
     let finished = 0;
     const total = urls.length;
 
-    const tasks = urls.map(url => () => retry(async () => {
+    let stripped = 0;
+    const targets = urls.map(url => {
+      let fetchUrl = stripWatermark(url);
+      if (fetchUrl !== url) stripped++;
+      if (isVPN()) fetchUrl = stripWatermark(processVPNUrl(fetchUrl));
+      return fetchUrl;
+    });
+    log(`已去除 watermark 参数: ${stripped}/${total} 个链接`);
+    if (total > 0) log("示例图片链接:", urls[0], "->", targets[0]);
+
+    const tasks = targets.map(fetchUrl => () => retry(async () => {
       checkStop();
-      let fetchUrl = url;
-      if (isVPN()) fetchUrl = processVPNUrl(url);
 
       const res = await fetch(fetchUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status} 获取页面图片`);
