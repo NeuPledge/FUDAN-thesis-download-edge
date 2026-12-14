@@ -25,6 +25,11 @@ document.addEventListener("DOMContentLoaded", async () => {
           `fid: ${response.fid || "未知"} | 共 ${response.totalPage || "?"} 页`);
         btnActivate.disabled = false;
         btnActivate.textContent = "打开下载面板";
+      } else if (response.isDetailPage) {
+        setStatus("dot-green", "已检测到论文详情页",
+          "点「打开下载面板」可一键自动打开全文并下载 PDF");
+        btnActivate.disabled = false;
+        btnActivate.textContent = "打开下载面板";
       } else {
         setStatus("dot-yellow", "脚本已加载，但非论文页面", tab.url);
         btnActivate.disabled = false;

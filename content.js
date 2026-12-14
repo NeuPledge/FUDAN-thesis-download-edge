@@ -9,6 +9,26 @@
   const warn = (...args) => console.warn(LOG_PREFIX, ...args);
   const err = (...args) => console.error(LOG_PREFIX, ...args);
 
+  // ========== 自动模式（详情页一键触发，阅读页在后台标签中运行） ==========
+  let autoMode = false;
+  let autoOpenerTabId = null;
+  let currentAutoFilename = "";
+
+  function sendBg(msg) {
+    try {
+      const p = chrome.runtime.sendMessage(msg);
+      if (p && typeof p.catch === "function") p.catch(() => {});
+      return p;
+    } catch (e) {
+      return Promise.resolve(null);
+    }
+  }
+
+  function reportAuto(patch) {
+    if (!autoMode) return;
+    sendBg({ action: "autoProgress", openerTabId: autoOpenerTabId, ...patch });
+  }
+
   // ========== jumpServlet 地址捕获（复旦为 /read/jumpServlet，兼容任意前缀/VPN） ==========
   let capturedJumpUrl = null;
 
@@ -97,6 +117,123 @@
       /[?&]fid=[0-9a-fA-F]{8,}/.test(url) ||
       (!!document.querySelector("#fid") && !!document.querySelector("#totalPages")) ||
       !!document.querySelector(".fwr_page_box");
+  }
+
+  // ========== 详情页检测（thesis.fudan.edu.cn/detail?keyid=…） ==========
+  function isDetailPage() {
+    const host = location.hostname.toLowerCase();
+    if (!/(\.|^)fudan\.edu\.cn$/.test(host) && host !== "175.186.248.53") return false;
+    const path = location.pathname.replace(/\/+$/, "");
+    if (!/\/detail$/i.test(path)) return false;
+    const q = new URLSearchParams(location.search);
+    return q.has("keyid") || q.has("learnid");
+  }
+
+  function cleanText(s) {
+    return String(s || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function extractYear(s) {
+    const m = String(s || "").match(/(19|20)\d{2}/);
+    return m ? m[0] : "";
+  }
+
+  // 从详情页已渲染的 DOM 中读取题名 / 导师 / 答辩日期
+  function extractMetaFromDOM() {
+    const meta = { title: "", advisor: "", defenseDate: "", year: "" };
+
+    const titleEl = document.querySelector(
+      ".search-detail-page .title-box .title, .search-detail-page .title"
+    );
+    if (titleEl) meta.title = cleanText(titleEl.textContent);
+
+    const items = [...document.querySelectorAll(".paper-detail-list > li")];
+    const read = li => ({
+      label: cleanText(li.querySelector("label")?.textContent || "").replace(/[：:]+$/, "").trim(),
+      value: cleanText(li.querySelector(".text")?.textContent || "")
+    });
+
+    for (const li of items) {
+      const { label, value } = read(li);
+      if (!label || !value) continue;
+      if (!meta.title && /题名|题目|标题/.test(label)) meta.title = value;
+      if (!meta.advisor && /导师|指导教师/.test(label)) meta.advisor = value;
+      if (!meta.defenseDate && /答辩/.test(label)) meta.defenseDate = value;
+    }
+
+    if (!meta.defenseDate) {
+      for (const li of items) {
+        const { label, value } = read(li);
+        if (value && /授予日期|授予时间/.test(label)) {
+          meta.defenseDate = value;
+          break;
+        }
+      }
+    }
+
+    meta.year = extractYear(meta.defenseDate);
+    return meta;
+  }
+
+  // 兜底：直接调用站点详情接口（/md/papersearch/keySearch）补全元数据
+  async function fetchDetailMeta() {
+    const keyid = new URLSearchParams(location.search).get("keyid");
+    if (!keyid) return null;
+
+    const res = await fetch(`/md/papersearch/keySearch?keyid=${encodeURIComponent(keyid)}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json" }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (!json || json.code !== 200 || !json.data) return null;
+
+    const data = json.data;
+    const meta = { title: cleanText(data.doctitle || ""), advisor: "", defenseDate: "", year: "" };
+
+    const beans = Array.isArray(data.fieldBeans) ? data.fieldBeans : [];
+    for (const f of beans) {
+      const label = cleanText(f.fielddesc || f.fieldname || "");
+      const fieldname = String(f.fieldname || "");
+      let raw = f.value;
+      if (Array.isArray(raw)) raw = raw.join("；");
+      const value = cleanText(String(raw ?? "").replace(/<[^>]*>/g, " "));
+      if (!value) continue;
+      if (!meta.title && (/题名|题目|标题/.test(label) || /^(title|doctitle)$/i.test(fieldname))) meta.title = value;
+      if (!meta.advisor && (/导师|指导教师/.test(label) || /teacher|advisor|tutor/i.test(fieldname))) meta.advisor = value;
+      if (!meta.defenseDate && /答辩/.test(label)) meta.defenseDate = value;
+    }
+
+    if (!meta.defenseDate) {
+      const f = beans.find(b => /授予日期|授予时间/.test(cleanText(b.fielddesc || b.fieldname || "")));
+      if (f) meta.defenseDate = cleanText(String(f.value ?? "").replace(/<[^>]*>/g, " "));
+    }
+
+    meta.year = extractYear(meta.defenseDate);
+    return meta;
+  }
+
+  // 文件名：答辩日期年份 + 导师姓名 + 论文标题
+  function buildAutoFilename(meta) {
+    const year = (meta.year || "").trim();
+    const advisor = (meta.advisor || "")
+      .replace(/[;；,，、/\\|\s]+/g, "、")
+      .replace(/^、+|、+$/g, "")
+      .trim();
+    const title = (meta.title || "").trim();
+
+    let name = `${year}${advisor}${title}`;
+    name = name
+      .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
+      .replace(/\s+/g, " ")
+      .replace(/^[.\s]+/, "")
+      .replace(/[.\s]+$/, "")
+      .trim();
+
+    if (!name) name = `Fudan-Thesis-${Date.now()}`;
+    if (name.length > 180) name = name.slice(0, 180);
+    return name + ".pdf";
   }
 
   // ========== 参数提取 ==========
@@ -272,11 +409,24 @@
 
     return {
       panel,
-      setStatus(text) { document.getElementById("fd-dl-status").textContent = text; },
-      setProgress(pct) { document.getElementById("fd-dl-progress-fill").style.width = pct + "%"; },
-      setInfo(text) { document.getElementById("fd-dl-info").textContent = text; },
+      setStatus(text) {
+        document.getElementById("fd-dl-status").textContent = text;
+        reportAuto({ status: text });
+      },
+      setProgress(pct) {
+        document.getElementById("fd-dl-progress-fill").style.width = pct + "%";
+        reportAuto({ progress: pct });
+      },
+      setInfo(text) {
+        document.getElementById("fd-dl-info").textContent = text;
+        reportAuto({ info: text });
+      },
       setFilename(text) {
         if (!filenameEdited) document.getElementById("fd-dl-filename").value = text;
+      },
+      forceFilename(text) {
+        filenameEdited = true;
+        document.getElementById("fd-dl-filename").value = String(text || "").replace(/\.pdf$/i, "");
       },
       getFilename() { return document.getElementById("fd-dl-filename").value.trim(); },
       setButtonEnabled(enabled) {
@@ -352,20 +502,25 @@
     }
   }
 
-  async function startDownload() {
+  async function startDownload(opts = {}) {
+    if (!ui) ui = createFloatingUI();
+
     const { fid, totalPage } = getThesisParams();
 
     if (!fid) {
       ui.setStatus("错误：无法获取论文参数");
-      alert("无法获取论文参数 (fid)。\n请确认当前页面是论文在线阅读页。");
-      return;
+      if (!autoMode) alert("无法获取论文参数 (fid)。\n请确认当前页面是论文在线阅读页。");
+      return { ok: false, error: "无法获取论文参数 (fid)" };
     }
+
+    if (opts.filename) ui.forceFilename(opts.filename);
 
     stopped = false;
     ui.setButtonEnabled(false);
     ui.setStopEnabled(true);
     log(`开始下载: fid=${fid}, totalPage=${totalPage}`);
 
+    let filename = "";
     try {
       ui.setStatus("解析图片链接...");
       const urls = await fetchImageUrls(fid, totalPage);
@@ -382,7 +537,7 @@
 
       const rawName = ui.getFilename() || `Fudan-Thesis-${fid}`;
       const safeName = rawName.replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_").trim() || `Fudan-Thesis-${fid}`;
-      const filename = safeName.endsWith(".pdf") ? safeName : safeName + ".pdf";
+      filename = safeName.endsWith(".pdf") ? safeName : safeName + ".pdf";
 
       ui.setInfo("正在保存: " + filename);
       const response = await savePdf(pdfBytes, filename);
@@ -396,6 +551,7 @@
         );
         ui.setButtonCompleted();
         log("PDF 已保存", response.via || "downloads");
+        return { ok: true, filename, via: response.via || "downloads" };
       } else {
         throw new Error(response?.error || "保存失败");
       }
@@ -403,12 +559,14 @@
       if (error && error.__stop__) {
         ui.setStatus("已停止");
         ui.setInfo("");
-      } else {
-        err("下载失败:", error);
-        ui.setStatus("下载失败: " + error.message);
-        alert("下载过程中出错：\n" + error.message);
+        ui.setButtonEnabled(true);
+        return { ok: false, stopped: true, error: "已停止" };
       }
+      err("下载失败:", error);
+      ui.setStatus("下载失败: " + error.message);
+      if (!autoMode) alert("下载过程中出错：\n" + error.message);
       ui.setButtonEnabled(true);
+      return { ok: false, filename, error: error.message || String(error) };
     } finally {
       ui.setStopEnabled(false);
     }
@@ -732,21 +890,268 @@
       .forEach(page => observer.observe(page));
   }
 
+  // ========== 自动模式：阅读页在后台标签中执行下载 ==========
+  async function runAutoDownload(filename, openerTabId) {
+    autoMode = true;
+    autoOpenerTabId = openerTabId ?? null;
+
+    if (!ui) ui = createFloatingUI();
+    ui.panel.style.display = "block";
+
+    // 等待阅读页参数（fid）就绪
+    const deadline = Date.now() + 30000;
+    while (!getThesisParams().fid && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 500));
+    }
+
+    const res = await startDownload({ filename });
+    sendBg({
+      action: "autoDone",
+      openerTabId: autoOpenerTabId,
+      ok: !!res?.ok,
+      filename: res?.filename || filename || "",
+      error: res?.error || "",
+      stopped: !!res?.stopped
+    });
+  }
+
+  // ========== 详情页 UI 与一键下载流程 ==========
+  let autoPanel = null;
+  let autoRunning = false;
+  let autoWatchdog = null;
+
+  function resetAutoWatchdog() {
+    if (autoWatchdog) clearTimeout(autoWatchdog);
+    autoWatchdog = setTimeout(() => {
+      if (!autoRunning) return;
+      autoRunning = false;
+      if (autoPanel) {
+        autoPanel.setStatus("后台任务长时间无响应，已停止等待（可重试，或改用阅读页下载）");
+        autoPanel.setRunning(false);
+      }
+    }, 240000);
+  }
+
+  function createAutoPanel() {
+    const existing = document.getElementById("fd-thesis-dl-panel");
+    if (existing) existing.remove();
+
+    const panel = document.createElement("div");
+    panel.id = "fd-thesis-dl-panel";
+    panel.innerHTML = `
+      <div class="fd-dl-header">
+        <span class="fd-dl-title">复旦论文下载 · 详情页</span>
+        <button class="fd-dl-close" title="关闭">&times;</button>
+      </div>
+      <div class="fd-dl-body">
+        <div class="fd-dl-info" id="fd-auto-info"></div>
+        <div class="fd-dl-status" id="fd-auto-status">就绪</div>
+        <div class="fd-dl-progress-bar">
+          <div class="fd-dl-progress-fill" id="fd-auto-progress-fill"></div>
+        </div>
+        <div class="fd-dl-actions">
+          <button class="fd-dl-btn" id="fd-auto-start">一键下载全文</button>
+          <button class="fd-dl-btn-stop" id="fd-auto-stop" disabled>停止</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(panel);
+
+    panel.querySelector(".fd-dl-close").addEventListener("click", () => {
+      panel.style.display = "none";
+    });
+
+    const startBtn = panel.querySelector("#fd-auto-start");
+    const stopBtn = panel.querySelector("#fd-auto-stop");
+    startBtn.addEventListener("click", () => startAutoDownload());
+    stopBtn.addEventListener("click", () => {
+      stopBtn.disabled = true;
+      sendBg({ action: "autoStop" });
+    });
+
+    return {
+      panel,
+      show() { panel.style.display = "block"; },
+      setInfo(text) { document.getElementById("fd-auto-info").textContent = text; },
+      setStatus(text) { document.getElementById("fd-auto-status").textContent = text; },
+      setProgress(pct) {
+        const v = Math.max(0, Math.min(100, Number(pct) || 0));
+        document.getElementById("fd-auto-progress-fill").style.width = v + "%";
+      },
+      setRunning(running) {
+        startBtn.disabled = running;
+        startBtn.classList.remove("fd-dl-btn-done");
+        startBtn.textContent = running ? "下载中..." : "一键下载全文";
+        stopBtn.disabled = !running;
+      },
+      setCompleted() {
+        startBtn.disabled = false;
+        startBtn.textContent = "✓ 下载完成";
+        startBtn.classList.add("fd-dl-btn-done");
+        stopBtn.disabled = true;
+      },
+      applyUpdate(msg) {
+        const parts = [msg.status, msg.info].filter(Boolean);
+        if (parts.length) this.setStatus(parts.join(" · "));
+        if (typeof msg.progress === "number") this.setProgress(msg.progress);
+      }
+    };
+  }
+
+  function createDetailFloatingButton() {
+    const existing = document.getElementById("fd-thesis-dl-fab");
+    if (existing) existing.remove();
+
+    const btn = document.createElement("div");
+    btn.id = "fd-thesis-dl-fab";
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="28" height="28" fill="white"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>`;
+    btn.title = "一键下载全文 PDF";
+    btn.addEventListener("click", () => startAutoDownload());
+    document.body.appendChild(btn);
+    log("详情页悬浮下载按钮已添加");
+  }
+
+  // 查找站点底部「查看全文」/「下载全文」按钮
+  function findViewFullTextButton() {
+    const box = document.querySelector(".detail-action-button-box") || document;
+    const buttons = [...box.querySelectorAll("button, .el-button")];
+    const byText = buttons.find(b => /查看全文|下载全文/.test(b.textContent || ""));
+    if (byText) return byText;
+    return box.querySelector(".el-button.download:not([disabled])");
+  }
+
+  async function startAutoDownload() {
+    if (autoRunning) return;
+    if (!autoPanel) autoPanel = createAutoPanel();
+    autoPanel.show();
+
+    const btn = findViewFullTextButton();
+    if (!btn) {
+      autoPanel.setStatus("未找到「查看全文」按钮");
+      autoPanel.setInfo("请确认已登录，且该论文允许在线阅读");
+      return;
+    }
+
+    let meta = extractMetaFromDOM();
+    let filename = buildAutoFilename(meta);
+    currentAutoFilename = filename;
+    const incomplete = !meta.title || !meta.year || !meta.advisor;
+
+    autoPanel.setInfo("文件名：" + filename);
+    autoPanel.setStatus("正在后台打开全文阅读页...");
+    autoPanel.setProgress(0);
+    autoRunning = true;
+    autoPanel.setRunning(true);
+    resetAutoWatchdog();
+
+    // 先让后台接管新标签页，再同步点击站点按钮（保留用户手势，避免弹窗被拦截）
+    sendBg({ action: "autoArm", filename, pending: incomplete });
+    try {
+      btn.click();
+    } catch (e) {
+      warn("点击「查看全文」失败:", e);
+    }
+
+    if (incomplete) {
+      try {
+        const apiMeta = await fetchDetailMeta();
+        if (apiMeta) {
+          const filled = { ...apiMeta };
+          for (const [k, v] of Object.entries(meta)) {
+            if (v) filled[k] = v;
+          }
+          const better = buildAutoFilename(filled);
+          if (better !== filename) {
+            filename = better;
+            currentAutoFilename = filename;
+            autoPanel.setInfo("文件名：" + filename);
+          }
+          sendBg({ action: "autoUpdateJob", filename });
+        } else {
+          sendBg({ action: "autoUpdateJob", filename });
+        }
+      } catch (e) {
+        warn("详情接口补全元数据失败:", e);
+        sendBg({ action: "autoUpdateJob", filename });
+      }
+    }
+  }
+
+  function initDetailPage() {
+    if (window.top !== window) return;
+    if (document.getElementById("fd-thesis-dl-fab")) return;
+    log("检测到论文详情页:", location.href);
+    createDetailFloatingButton();
+  }
+
+  // SPA 路由切换：搜索页 → 详情页时补挂悬浮按钮
+  let detailWatchTimer = null;
+  function watchForDetailPage() {
+    if (detailWatchTimer || window.top !== window) return;
+    detailWatchTimer = setInterval(() => {
+      if (!isDetailPage()) return;
+      clearInterval(detailWatchTimer);
+      detailWatchTimer = null;
+      initDetailPage();
+    }, 1000);
+  }
+
   // ========== 消息监听（来自 popup / background） ==========
   chrome.runtime?.onMessage?.addListener((msg, sender, sendResponse) => {
     if (msg.action === "ping") {
-      sendResponse({ alive: true, isThesisPage: detectThesisPage() });
+      sendResponse({ alive: true, isThesisPage: detectThesisPage(), isDetailPage: isDetailPage() });
     } else if (msg.action === "activate") {
-      showPanel();
+      if (isDetailPage()) {
+        if (!autoPanel) autoPanel = createAutoPanel();
+        autoPanel.show();
+        currentAutoFilename = buildAutoFilename(extractMetaFromDOM());
+        autoPanel.setInfo("文件名：" + currentAutoFilename);
+        autoPanel.setStatus("点击「一键下载全文」开始");
+      } else {
+        showPanel();
+      }
       sendResponse({ ok: true });
     } else if (msg.action === "getStatus") {
       const { fid, totalPage } = getThesisParams();
       sendResponse({
         isThesisPage: detectThesisPage(),
+        isDetailPage: isDetailPage(),
         fid,
         totalPage,
         url: location.href
       });
+    } else if (msg.action === "autoDownload") {
+      // 只有真正的论文阅读页框架才响应，避免同页其它 iframe 抢答
+      if (!detectThesisPage()) return false;
+      runAutoDownload(msg.filename || "", msg.openerTabId ?? null);
+      sendResponse({ ok: true });
+    } else if (msg.action === "stopDownload") {
+      stopped = true;
+      sendResponse({ ok: true });
+    } else if (msg.action === "autoProgress") {
+      if (autoPanel) autoPanel.applyUpdate(msg);
+      if (autoRunning) resetAutoWatchdog();
+      sendResponse({ ok: true });
+    } else if (msg.action === "autoResult") {
+      autoRunning = false;
+      if (autoWatchdog) {
+        clearTimeout(autoWatchdog);
+        autoWatchdog = null;
+      }
+      if (autoPanel) {
+        if (msg.ok) {
+          autoPanel.setStatus("下载完成：" + (msg.filename || currentAutoFilename));
+          autoPanel.setProgress(100);
+          autoPanel.setCompleted();
+        } else if (msg.stopped) {
+          autoPanel.setStatus("已停止");
+          autoPanel.setRunning(false);
+        } else {
+          autoPanel.setStatus("下载失败：" + (msg.error || "未知错误"));
+          autoPanel.setRunning(false);
+        }
+      }
+      sendResponse({ ok: true });
     }
     return true;
   });
@@ -755,8 +1160,14 @@
   function init() {
     log("插件已加载，当前页面:", location.href);
 
+    if (isDetailPage()) {
+      initDetailPage();
+      return;
+    }
+
     if (!detectThesisPage()) {
       log("当前页面不是论文阅读页，等待手动激活");
+      watchForDetailPage();
       return;
     }
 
