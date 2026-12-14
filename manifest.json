@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Fudan Thesis Download - 复旦论文下载",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "复旦大学学位论文下载工具：在论文详情页一键自动打开全文并下载合成 PDF，也可在阅读页直接下载",
   "permissions": [
     "activeTab",
     "scripting",
-    "downloads"
+    "downloads",
+    "storage"
   ],
   "host_permissions": [
     "*://*.fudan.edu.cn/*",

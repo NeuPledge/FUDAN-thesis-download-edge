@@ -138,45 +138,140 @@
     return m ? m[0] : "";
   }
 
-  // 从详情页已渲染的 DOM 中读取题名 / 导师 / 答辩日期
-  function extractMetaFromDOM() {
-    const meta = { title: "", advisor: "", defenseDate: "", year: "" };
+  // ========== 详情页可用于命名的字段 ==========
+  const NAME_FIELDS = [
+    { key: "year", label: "答辩年份" },
+    { key: "author", label: "作者" },
+    { key: "studentType", label: "学生类型" },
+    { key: "degree", label: "学位" },
+    { key: "advisor", label: "导师姓名" },
+    { key: "titleCn", label: "中文题目" },
+    { key: "unit", label: "培养单位" },
+    { key: "dept", label: "院系" },
+    { key: "major", label: "专业" },
+    { key: "titleEn", label: "外文题目" },
+    { key: "studentId", label: "学号" }
+  ];
+  const DEFAULT_PATTERN = ["year", "advisor", "titleCn"];
+  const PATTERN_STORAGE_KEY = "fdThesisNamePattern";
+
+  // 字段匹配：先用中文标签匹配，再用 fieldname 兜底；数组顺序即优先级
+  const FIELD_MATCHERS = [
+    {
+      key: "titleEn",
+      match: (label, name) =>
+        (/外文|英文/.test(label) && /题名|题目|标题/.test(label)) ||
+        /^(entitle|titleen|foreigntitle|engtitle|en_title)$/i.test(name)
+    },
+    {
+      key: "titleCn",
+      match: (label, name) =>
+        (!/外文|英文/.test(label) && /题名|题目|标题/.test(label)) ||
+        /^(title|doctitle|cname)$/i.test(name)
+    },
+    {
+      key: "studentId",
+      match: (label, name) => /学号/.test(label) || /^(xh|studentid|studentno|stuid)$/i.test(name)
+    },
+    {
+      key: "advisor",
+      match: (label, name) =>
+        /导师|指导教师/.test(label) || /^(teacher|teachername|advisor|tutor)$/i.test(name)
+    },
+    {
+      key: "author",
+      match: (label, name) =>
+        (/作者|姓名/.test(label) && !/导师/.test(label)) ||
+        /^(author|writer|xm)$/i.test(name)
+    },
+    {
+      key: "studentType",
+      match: (label, name) =>
+        /学生类型|学生类别|培养类型|学习形式/.test(label) || /^(stutype|studenttype)$/i.test(name)
+    },
+    {
+      key: "degree",
+      match: (label, name) =>
+        (/学位/.test(label) && !/日期|时间/.test(label)) || /^(degree|xw|xwmc)$/i.test(name)
+    },
+    {
+      key: "unit",
+      match: (label, name) => /培养单位|培养机构/.test(label) || /^(unit|unitname|pyunit)$/i.test(name)
+    },
+    {
+      key: "dept",
+      match: (label, name) =>
+        /院系|学院|系所|二级单位/.test(label) || /^(dept|department|college|faculty)$/i.test(name)
+    },
+    {
+      key: "major",
+      match: (label, name) => /专业/.test(label) || /^(major|specialty|zy|zname)$/i.test(name)
+    },
+    { key: "defenseDate", match: label => /答辩/.test(label) }
+  ];
+
+  function normalizeListValue(v) {
+    return v.replace(/[;；,，、/\\|\s]+/g, "、").replace(/^、+|、+$/g, "").trim();
+  }
+
+  // pairs: [{ label, fieldname, value }] → 各字段取值
+  function extractFields(pairs) {
+    const fields = { defenseDate: "" };
+    NAME_FIELDS.forEach(f => { fields[f.key] = ""; });
+
+    for (const p of pairs) {
+      const label = cleanText(p.label || "");
+      const name = String(p.fieldname || "");
+      let value = p.value;
+      if (Array.isArray(value)) value = value.join("；");
+      value = cleanText(String(value ?? "").replace(/<[^>]*>/g, " "));
+      if (!value) continue;
+
+      for (const m of FIELD_MATCHERS) {
+        if (fields[m.key]) continue;
+        if (!m.match(label, name)) continue;
+        fields[m.key] = m.key === "author" || m.key === "advisor"
+          ? normalizeListValue(value)
+          : value;
+        break;
+      }
+    }
+
+    if (!fields.defenseDate) {
+      const g = pairs.find(p => /授予日期|授予时间/.test(cleanText(p.label || "")));
+      if (g) {
+        let value = g.value;
+        if (Array.isArray(value)) value = value.join("；");
+        fields.defenseDate = cleanText(String(value ?? "").replace(/<[^>]*>/g, " "));
+      }
+    }
+
+    fields.year = extractYear(fields.defenseDate);
+    return fields;
+  }
+
+  // 从详情页已渲染的 DOM 中读取字段
+  function extractFieldsFromDOM() {
+    const pairs = [];
 
     const titleEl = document.querySelector(
       ".search-detail-page .title-box .title, .search-detail-page .title"
     );
-    if (titleEl) meta.title = cleanText(titleEl.textContent);
+    if (titleEl) pairs.push({ label: "题名", fieldname: "title", value: titleEl.textContent });
 
-    const items = [...document.querySelectorAll(".paper-detail-list > li")];
-    const read = li => ({
-      label: cleanText(li.querySelector("label")?.textContent || "").replace(/[：:]+$/, "").trim(),
-      value: cleanText(li.querySelector(".text")?.textContent || "")
+    document.querySelectorAll(".paper-detail-list > li").forEach(li => {
+      const label = cleanText(li.querySelector("label")?.textContent || "")
+        .replace(/[：:]+$/, "")
+        .trim();
+      const value = cleanText(li.querySelector(".text")?.textContent || "");
+      if (label && value) pairs.push({ label, fieldname: "", value });
     });
 
-    for (const li of items) {
-      const { label, value } = read(li);
-      if (!label || !value) continue;
-      if (!meta.title && /题名|题目|标题/.test(label)) meta.title = value;
-      if (!meta.advisor && /导师|指导教师/.test(label)) meta.advisor = value;
-      if (!meta.defenseDate && /答辩/.test(label)) meta.defenseDate = value;
-    }
-
-    if (!meta.defenseDate) {
-      for (const li of items) {
-        const { label, value } = read(li);
-        if (value && /授予日期|授予时间/.test(label)) {
-          meta.defenseDate = value;
-          break;
-        }
-      }
-    }
-
-    meta.year = extractYear(meta.defenseDate);
-    return meta;
+    return extractFields(pairs);
   }
 
-  // 兜底：直接调用站点详情接口（/md/papersearch/keySearch）补全元数据
-  async function fetchDetailMeta() {
+  // 兜底：直接调用站点详情接口（/md/papersearch/keySearch）补全字段
+  async function fetchDetailFields() {
     const keyid = new URLSearchParams(location.search).get("keyid");
     if (!keyid) return null;
 
@@ -190,41 +285,25 @@
     if (!json || json.code !== 200 || !json.data) return null;
 
     const data = json.data;
-    const meta = { title: cleanText(data.doctitle || ""), advisor: "", defenseDate: "", year: "" };
+    const pairs = [];
+    if (data.doctitle) pairs.push({ label: "题名", fieldname: "title", value: data.doctitle });
+    (Array.isArray(data.fieldBeans) ? data.fieldBeans : []).forEach(f => {
+      pairs.push({
+        label: f.fielddesc || f.fieldname || "",
+        fieldname: f.fieldname || "",
+        value: f.value
+      });
+    });
 
-    const beans = Array.isArray(data.fieldBeans) ? data.fieldBeans : [];
-    for (const f of beans) {
-      const label = cleanText(f.fielddesc || f.fieldname || "");
-      const fieldname = String(f.fieldname || "");
-      let raw = f.value;
-      if (Array.isArray(raw)) raw = raw.join("；");
-      const value = cleanText(String(raw ?? "").replace(/<[^>]*>/g, " "));
-      if (!value) continue;
-      if (!meta.title && (/题名|题目|标题/.test(label) || /^(title|doctitle)$/i.test(fieldname))) meta.title = value;
-      if (!meta.advisor && (/导师|指导教师/.test(label) || /teacher|advisor|tutor/i.test(fieldname))) meta.advisor = value;
-      if (!meta.defenseDate && /答辩/.test(label)) meta.defenseDate = value;
-    }
-
-    if (!meta.defenseDate) {
-      const f = beans.find(b => /授予日期|授予时间/.test(cleanText(b.fielddesc || b.fieldname || "")));
-      if (f) meta.defenseDate = cleanText(String(f.value ?? "").replace(/<[^>]*>/g, " "));
-    }
-
-    meta.year = extractYear(meta.defenseDate);
-    return meta;
+    return extractFields(pairs);
   }
 
-  // 文件名：答辩日期年份 - 导师姓名 - 论文标题（各段之间用 - 连接，缺失段不产生多余连字符）
-  function buildAutoFilename(meta) {
-    const year = (meta.year || "").trim();
-    const advisor = (meta.advisor || "")
-      .replace(/[;；,，、/\\|\s]+/g, "、")
-      .replace(/^、+|、+$/g, "")
-      .trim();
-    const title = (meta.title || "").trim();
+  // 文件名：按已选字段顺序拼接，各段之间用 - 连接，缺失字段跳过
+  function buildAutoFilename(fields, pattern) {
+    const keys = Array.isArray(pattern) && pattern.length ? pattern : DEFAULT_PATTERN;
+    const parts = keys.map(k => (fields[k] || "").trim()).filter(Boolean);
 
-    let name = [year, advisor, title].filter(Boolean).join("-");
-    name = name
+    let name = parts.join("-")
       .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
       .replace(/\s+/g, " ")
       .replace(/^[.\s]+/, "")
@@ -234,6 +313,74 @@
     if (!name) name = `Fudan-Thesis-${Date.now()}`;
     if (name.length > 180) name = name.slice(0, 180);
     return name + ".pdf";
+  }
+
+  // ========== 命名方式（字段组合）持久化 ==========
+  function sanitizePattern(list) {
+    const valid = new Set(NAME_FIELDS.map(f => f.key));
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(k => {
+      if (valid.has(k) && !out.includes(k)) out.push(k);
+    });
+    return out.length ? out : DEFAULT_PATTERN.slice();
+  }
+
+  let currentPattern = DEFAULT_PATTERN.slice();
+  let currentFields = {};
+  let patternLoaded = false;
+
+  function loadPattern() {
+    return new Promise(resolve => {
+      const fallback = () => {
+        try {
+          const raw = window.localStorage.getItem(PATTERN_STORAGE_KEY);
+          resolve(sanitizePattern(raw ? JSON.parse(raw) : null));
+        } catch (e) {
+          resolve(DEFAULT_PATTERN.slice());
+        }
+      };
+
+      try {
+        if (chrome.storage && chrome.storage.local) {
+          chrome.storage.local.get([PATTERN_STORAGE_KEY], res => {
+            if (chrome.runtime.lastError) {
+              fallback();
+              return;
+            }
+            resolve(sanitizePattern(res && res[PATTERN_STORAGE_KEY]));
+          });
+          return;
+        }
+      } catch (e) { /* ignore */ }
+
+      fallback();
+    });
+  }
+
+  function savePattern(pattern) {
+    currentPattern = sanitizePattern(pattern);
+    try {
+      if (chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ [PATTERN_STORAGE_KEY]: currentPattern });
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      window.localStorage.setItem(PATTERN_STORAGE_KEY, JSON.stringify(currentPattern));
+    } catch (e) { /* ignore */ }
+    return currentPattern;
+  }
+
+  async function ensurePattern() {
+    if (!patternLoaded) {
+      currentPattern = await loadPattern();
+      patternLoaded = true;
+    }
+    return currentPattern;
+  }
+
+  function fieldLabel(key) {
+    const f = NAME_FIELDS.find(x => x.key === key);
+    return f ? f.label : key;
   }
 
   // ========== 参数提取 ==========
@@ -944,6 +1091,20 @@
         <button class="fd-dl-close" title="关闭">&times;</button>
       </div>
       <div class="fd-dl-body">
+        <div class="fd-dl-name-row">
+          <span class="fd-dl-name-label">命名方式</span>
+          <button class="fd-dl-btn-mini" id="fd-auto-settings-toggle" type="button">设置</button>
+        </div>
+        <div class="fd-dl-settings" id="fd-auto-settings">
+          <div class="fd-dl-hint">点击字段加入或移除，命名顺序即点击顺序</div>
+          <div class="fd-dl-chips" id="fd-auto-chips"></div>
+          <div class="fd-dl-sel-title">已选顺序</div>
+          <div class="fd-dl-sel-list" id="fd-auto-selected"></div>
+          <div class="fd-dl-settings-actions">
+            <button class="fd-dl-btn-mini" id="fd-auto-pattern-reset" type="button">恢复默认</button>
+          </div>
+          <div class="fd-dl-preview" id="fd-auto-preview"></div>
+        </div>
         <div class="fd-dl-info" id="fd-auto-info"></div>
         <div class="fd-dl-status" id="fd-auto-status">就绪</div>
         <div class="fd-dl-progress-bar">
@@ -963,15 +1124,34 @@
 
     const startBtn = panel.querySelector("#fd-auto-start");
     const stopBtn = panel.querySelector("#fd-auto-stop");
+    const settingsBox = panel.querySelector("#fd-auto-settings");
+    const settingsToggle = panel.querySelector("#fd-auto-settings-toggle");
+    const resetBtn = panel.querySelector("#fd-auto-pattern-reset");
+
     startBtn.addEventListener("click", () => startAutoDownload());
     stopBtn.addEventListener("click", () => {
       stopBtn.disabled = true;
       sendBg({ action: "autoStop" });
     });
+    settingsToggle.addEventListener("click", () => {
+      const open = !settingsBox.classList.contains("open");
+      if (open) refreshFields();
+      settingsBox.classList.toggle("open", open);
+      settingsToggle.textContent = open ? "收起" : "设置";
+    });
+    resetBtn.addEventListener("click", () => {
+      savePattern(DEFAULT_PATTERN);
+      renderSettings();
+      updateFilenameDisplay();
+    });
 
     return {
       panel,
       show() { panel.style.display = "block"; },
+      openSettings(open) {
+        settingsBox.classList.toggle("open", open);
+        settingsToggle.textContent = open ? "收起" : "设置";
+      },
       setInfo(text) { document.getElementById("fd-auto-info").textContent = text; },
       setStatus(text) { document.getElementById("fd-auto-status").textContent = text; },
       setProgress(pct) {
@@ -998,9 +1178,106 @@
     };
   }
 
+  // ========== 命名方式设置界面 ==========
+  function refreshFields() {
+    currentFields = extractFieldsFromDOM();
+    renderSettings();
+    updateFilenameDisplay();
+    return currentFields;
+  }
+
+  function updateFilenameDisplay() {
+    const filename = buildAutoFilename(currentFields, currentPattern);
+    currentAutoFilename = filename;
+    if (autoPanel) autoPanel.setInfo("文件名：" + filename);
+    const pv = document.getElementById("fd-auto-preview");
+    if (pv) pv.textContent = "预览：" + filename;
+    return filename;
+  }
+
+  function renderSettings() {
+    const chipsEl = document.getElementById("fd-auto-chips");
+    const selEl = document.getElementById("fd-auto-selected");
+    if (!chipsEl || !selEl) return;
+
+    const apply = next => {
+      savePattern(next);
+      renderSettings();
+      updateFilenameDisplay();
+    };
+
+    chipsEl.innerHTML = "";
+    NAME_FIELDS.forEach(f => {
+      const selected = currentPattern.includes(f.key);
+      const value = currentFields[f.key] || "";
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "fd-dl-chip" + (selected ? " selected" : "") + (value ? "" : " missing");
+      chip.textContent = f.label;
+      chip.title = value ? `${f.label}：${value}` : `${f.label}：详情页未找到该字段`;
+      chip.addEventListener("click", () => {
+        apply(selected ? currentPattern.filter(k => k !== f.key) : [...currentPattern, f.key]);
+      });
+      chipsEl.appendChild(chip);
+    });
+
+    selEl.innerHTML = "";
+    currentPattern.forEach((key, idx) => {
+      const value = currentFields[key] || "";
+      const row = document.createElement("div");
+      row.className = "fd-dl-sel-item";
+
+      const name = document.createElement("span");
+      name.className = "fd-dl-sel-name";
+      name.textContent = fieldLabel(key) + (value ? `：${value}` : "（未找到）");
+      row.appendChild(name);
+
+      const miniBtn = (text, title, handler) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "fd-dl-mini-btn";
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener("click", handler);
+        return b;
+      };
+
+      row.appendChild(miniBtn("↑", "上移", () => {
+        if (idx === 0) return;
+        const next = currentPattern.slice();
+        [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+        apply(next);
+      }));
+      row.appendChild(miniBtn("↓", "下移", () => {
+        if (idx === currentPattern.length - 1) return;
+        const next = currentPattern.slice();
+        [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+        apply(next);
+      }));
+      row.appendChild(miniBtn("×", "移除", () => {
+        apply(currentPattern.filter(k => k !== key));
+      }));
+
+      selEl.appendChild(row);
+    });
+
+    const pv = document.getElementById("fd-auto-preview");
+    if (pv) pv.textContent = "预览：" + buildAutoFilename(currentFields, currentPattern);
+  }
+
+  async function openAutoSettings() {
+    if (!autoPanel) autoPanel = createAutoPanel();
+    autoPanel.show();
+    await ensurePattern();
+    refreshFields();
+    autoPanel.openSettings(true);
+  }
+
   function createDetailFloatingButton() {
     const existing = document.getElementById("fd-thesis-dl-fab");
     if (existing) existing.remove();
+    const oldGear = document.getElementById("fd-thesis-dl-gear");
+    if (oldGear) oldGear.remove();
 
     const btn = document.createElement("div");
     btn.id = "fd-thesis-dl-fab";
@@ -1008,6 +1285,15 @@
     btn.title = "一键下载全文 PDF";
     btn.addEventListener("click", () => startAutoDownload());
     document.body.appendChild(btn);
+
+    // 命名方式设置入口（不触发下载）
+    const gear = document.createElement("div");
+    gear.id = "fd-thesis-dl-gear";
+    gear.textContent = "命名设置";
+    gear.title = "设置下载文件的命名方式";
+    gear.addEventListener("click", () => openAutoSettings());
+    document.body.appendChild(gear);
+
     log("详情页悬浮下载按钮已添加");
   }
 
@@ -1025,6 +1311,9 @@
     if (!autoPanel) autoPanel = createAutoPanel();
     autoPanel.show();
 
+    // 命名方式通常已在页面初始化时加载；仅在未加载时等待（用户手势有效期约 5 秒，足够）
+    if (!patternLoaded) await ensurePattern();
+
     const btn = findViewFullTextButton();
     if (!btn) {
       autoPanel.setStatus("未找到「查看全文」按钮");
@@ -1032,10 +1321,11 @@
       return;
     }
 
-    let meta = extractMetaFromDOM();
-    let filename = buildAutoFilename(meta);
+    let fields = extractFieldsFromDOM();
+    currentFields = fields;
+    let filename = buildAutoFilename(fields, currentPattern);
     currentAutoFilename = filename;
-    const incomplete = !meta.title || !meta.year || !meta.advisor;
+    const incomplete = currentPattern.some(k => !fields[k]);
 
     autoPanel.setInfo("文件名：" + filename);
     autoPanel.setStatus("正在后台打开全文阅读页...");
@@ -1054,24 +1344,24 @@
 
     if (incomplete) {
       try {
-        const apiMeta = await fetchDetailMeta();
-        if (apiMeta) {
-          const filled = { ...apiMeta };
-          for (const [k, v] of Object.entries(meta)) {
-            if (v) filled[k] = v;
+        const apiFields = await fetchDetailFields();
+        if (apiFields) {
+          const merged = { ...apiFields };
+          for (const [k, v] of Object.entries(fields)) {
+            if (v) merged[k] = v;
           }
-          const better = buildAutoFilename(filled);
+          fields = merged;
+          currentFields = fields;
+          const better = buildAutoFilename(fields, currentPattern);
           if (better !== filename) {
             filename = better;
             currentAutoFilename = filename;
             autoPanel.setInfo("文件名：" + filename);
           }
-          sendBg({ action: "autoUpdateJob", filename });
-        } else {
-          sendBg({ action: "autoUpdateJob", filename });
         }
+        sendBg({ action: "autoUpdateJob", filename });
       } catch (e) {
-        warn("详情接口补全元数据失败:", e);
+        warn("详情接口补全字段失败:", e);
         sendBg({ action: "autoUpdateJob", filename });
       }
     }
@@ -1082,6 +1372,7 @@
     if (document.getElementById("fd-thesis-dl-fab")) return;
     log("检测到论文详情页:", location.href);
     createDetailFloatingButton();
+    ensurePattern().catch(() => {});
   }
 
   // SPA 路由切换：搜索页 → 详情页时补挂悬浮按钮
@@ -1102,11 +1393,7 @@
       sendResponse({ alive: true, isThesisPage: detectThesisPage(), isDetailPage: isDetailPage() });
     } else if (msg.action === "activate") {
       if (isDetailPage()) {
-        if (!autoPanel) autoPanel = createAutoPanel();
-        autoPanel.show();
-        currentAutoFilename = buildAutoFilename(extractMetaFromDOM());
-        autoPanel.setInfo("文件名：" + currentAutoFilename);
-        autoPanel.setStatus("点击「一键下载全文」开始");
+        openAutoSettings();
       } else {
         showPanel();
       }
