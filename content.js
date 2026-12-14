@@ -390,7 +390,7 @@
         ui.setStatus("下载完成！");
         ui.setProgress(100);
         ui.setInfo(
-          response.via === "anchor"
+          response.via === "anchor" || response.via === "page"
             ? filename + "  — 已在浏览器下载列表中"
             : filename + "  — 已在文件管理器中显示"
         );
@@ -582,6 +582,33 @@
     a.remove();
   }
 
+  // 兜底 3：把 Blob 交给页面主世界，由页面创建同源 blob URL 后触发下载。
+  // 隔离世界创建的 blob URL 会被浏览器视为跨源，download 文件名不生效（退化为 UUID），
+  // 因此优先走这里保住论文标题文件名。
+  async function saveViaPage(blob, filename) {
+    const prep = await chrome.runtime.sendMessage({ action: "preparePageDownload" });
+    if (!prep?.ok) throw new Error(prep?.error || "无法注入页面下载脚本");
+
+    return await new Promise((resolve, reject) => {
+      function onMessage(e) {
+        const d = e.data;
+        if (!d || d.__fdThesisDownloadResult !== true) return;
+        window.removeEventListener("message", onMessage);
+        clearTimeout(timer);
+        if (d.ok) resolve({ success: true, via: "page" });
+        else reject(new Error(d.error || "页面下载失败"));
+      }
+
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", onMessage);
+        reject(new Error("页面下载超时"));
+      }, 15000);
+
+      window.addEventListener("message", onMessage);
+      window.postMessage({ __fdThesisDownload: true, blob, filename }, "*");
+    });
+  }
+
   async function savePdf(pdfBytes, filename) {
     const errors = [];
 
@@ -604,6 +631,13 @@
         errors.push(`页面 Blob 保存：${e && e.message ? e.message : String(e)}`);
       }
 
+      try {
+        return await saveViaPage(blob, filename);
+      } catch (e) {
+        errors.push(`页面主世界下载：${e && e.message ? e.message : String(e)}`);
+      }
+
+      // 最后兜底：内容脚本内直接点击 <a download>（文件名可能退化为 blob UUID）
       try {
         saveViaAnchor(url, filename);
         return { success: true, via: "anchor" };

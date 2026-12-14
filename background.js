@@ -36,6 +36,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // 兜底：向页面主世界注入下载器（同源 blob URL，download 文件名才会生效）
+  if (msg.action === "preparePageDownload") {
+    installPageDownloader(sender.tab?.id)
+      .then(() => sendResponse({ ok: true }))
+      .catch(e => sendResponse({ ok: false, error: errText(e) }));
+    return true;
+  }
+
   return false;
 });
 
@@ -54,6 +62,55 @@ async function injectScripts(tabId) {
   await chrome.scripting.insertCSS({
     target: { tabId },
     files: ["styles.css"]
+  });
+}
+
+async function installPageDownloader(tabId) {
+  if (typeof tabId !== "number" || tabId < 0) {
+    throw new Error("无法获取当前标签页");
+  }
+
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "MAIN",
+    func: pageDownloader
+  });
+}
+
+// 在页面主世界运行：接收内容脚本传来的 Blob，创建同源 blob URL 并触发下载。
+// 内容脚本（隔离世界）创建的 blob URL 会被浏览器视为跨源，download 文件名不生效，
+// 这里改由页面自己创建，文件名才会被采纳。
+function pageDownloader() {
+  if (window.__fdThesisPageDownloader) return;
+  window.__fdThesisPageDownloader = true;
+
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || d.__fdThesisDownload !== true || !d.blob) return;
+
+    try {
+      const url = URL.createObjectURL(d.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = d.filename || "";
+      a.rel = "noopener";
+      a.style.display = "none";
+      (document.body || document.documentElement).appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+
+      window.postMessage({ __fdThesisDownloadResult: true, ok: true }, "*");
+    } catch (err) {
+      window.postMessage(
+        {
+          __fdThesisDownloadResult: true,
+          ok: false,
+          error: String((err && err.message) || err)
+        },
+        "*"
+      );
+    }
   });
 }
 
