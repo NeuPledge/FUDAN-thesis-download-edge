@@ -389,9 +389,13 @@
       if (response?.success) {
         ui.setStatus("下载完成！");
         ui.setProgress(100);
-        ui.setInfo(filename + "  — 已在文件管理器中显示");
+        ui.setInfo(
+          response.via === "anchor"
+            ? filename + "  — 已在浏览器下载列表中"
+            : filename + "  — 已在文件管理器中显示"
+        );
         ui.setButtonCompleted();
-        log("PDF 已保存并打开文件夹");
+        log("PDF 已保存", response.via || "downloads");
       } else {
         throw new Error(response?.error || "保存失败");
       }
@@ -525,7 +529,8 @@
     return btoa(binary);
   }
 
-  async function savePdf(pdfBytes, filename) {
+  // 首选：分块交给 background 用 chrome.downloads 保存（避免消息体积限制）
+  async function saveViaBackground(pdfBytes, filename) {
     const CHUNK = 1024 * 1024;
     await chrome.runtime.sendMessage({ action: "pdfStart", filename, size: pdfBytes.length });
     for (let i = 0; i < pdfBytes.length; i += CHUNK) {
@@ -533,6 +538,58 @@
       await chrome.runtime.sendMessage({ action: "pdfChunk", data: bytesToB64(chunk) });
     }
     return await chrome.runtime.sendMessage({ action: "pdfEnd" });
+  }
+
+  // 兜底 1：把页面内创建的 blob URL 交给 background 下载（不依赖后台生命周期）
+  async function saveViaBlobUrl(url, filename) {
+    return await chrome.runtime.sendMessage({ action: "saveUrl", url, filename });
+  }
+
+  // 兜底 2：在页面内用 <a download> 直接触发浏览器下载
+  function saveViaAnchor(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function savePdf(pdfBytes, filename) {
+    const errors = [];
+
+    try {
+      const res = await saveViaBackground(pdfBytes, filename);
+      if (res?.success) return res;
+      errors.push(`后台保存：${res?.error || "未返回成功结果"}`);
+    } catch (e) {
+      errors.push(`后台保存：${e && e.message ? e.message : String(e)}`);
+    }
+
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    try {
+      try {
+        const res = await saveViaBlobUrl(url, filename);
+        if (res?.success) return res;
+        errors.push(`页面 Blob 保存：${res?.error || "未返回成功结果"}`);
+      } catch (e) {
+        errors.push(`页面 Blob 保存：${e && e.message ? e.message : String(e)}`);
+      }
+
+      try {
+        saveViaAnchor(url, filename);
+        return { success: true, via: "anchor" };
+      } catch (e) {
+        errors.push(`页面内下载：${e && e.message ? e.message : String(e)}`);
+      }
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    }
+
+    return { success: false, error: errors.join("；") };
   }
 
   // ========== 阅读体验优化：图片加载失败自动重试 + 预加载 ==========
