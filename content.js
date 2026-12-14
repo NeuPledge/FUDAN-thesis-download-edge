@@ -214,7 +214,7 @@
     return meta;
   }
 
-  // 文件名：答辩日期年份 - 导师姓名 + 论文标题（年份与导师之间用 - 连接）
+  // 文件名：答辩日期年份 - 导师姓名 - 论文标题（各段之间用 - 连接，缺失段不产生多余连字符）
   function buildAutoFilename(meta) {
     const year = (meta.year || "").trim();
     const advisor = (meta.advisor || "")
@@ -223,7 +223,7 @@
       .trim();
     const title = (meta.title || "").trim();
 
-    let name = year && advisor ? `${year}-${advisor}${title}` : `${year}${advisor}${title}`;
+    let name = [year, advisor, title].filter(Boolean).join("-");
     name = name
       .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_")
       .replace(/\s+/g, " ")
